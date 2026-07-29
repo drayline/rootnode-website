@@ -179,7 +179,7 @@
 /* ============ RESET ============ */
 *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
 html { scroll-behavior: smooth; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
-body { font-family: var(--font-body); font-size: var(--text-body); font-weight: 400; line-height: 1.6; color: var(--gray-300); background: var(--dark-900); overflow-x: hidden; }
+body { font-family: var(--font-body); font-size: var(--text-body); font-weight: 400; line-height: 1.6; color: var(--gray-300); background: var(--dark-900); }
 a { color: inherit; text-decoration: none; }
 button { font-family: inherit; cursor: pointer; border: none; background: none; }
 img, svg { display: block; max-width: 100%; }
@@ -334,7 +334,7 @@ img, svg { display: block; max-width: 100%; }
 .dual-band__pill-slot { flex-shrink: 0; width: 145px; display: flex; align-items: center; }
 .dual-band__pill { flex-shrink: 0; }
 .dual-band__desc { font-size: 0.78rem; color: var(--gray-400); flex: 1; min-width: 0; }
-.dual-band__modes { display: flex; gap: 0.28rem; flex-wrap: wrap; flex-shrink: 0; }
+.dual-band__modes { display: flex; gap: 0.28rem; flex-wrap: wrap; flex-shrink: 1; min-width: 0; }
 
 /* CC slide-panel badge variant (matches diagram color system) */
 .slide-panel__badge--cc { color: var(--c-cc); background: rgba(217,117,128,0.10); }
@@ -489,15 +489,18 @@ img, svg { display: block; max-width: 100%; }
   .compose-table th { font-size: 10px; }
   .arch-diagram-v3 { padding: 0; }
   .row__name { width: 130px; font-size: 0.78rem; }
-  .row { gap: 0.55rem; padding: 0.4rem 0.65rem 0.4rem 0.95rem; }
+  .row { gap: 0.55rem; padding: 0.4rem 0.65rem 0.4rem 0.95rem; flex-wrap: wrap; }
   .row__line { display: none; }
   .row__dest { font-size: 0.62rem; }
+  .row__note { flex-basis: 100%; }
+  .cross-band { flex-wrap: wrap; }
   .cross-band__label { width: 130px; font-size: 0.55rem; }
-  .cross-band__note { font-size: 0.66rem; }
+  .cross-band__note { font-size: 0.66rem; margin-left: 0; }
+  .pill { overflow-wrap: anywhere; white-space: normal; max-width: 100%; }
   .dual-band__pill-slot { width: 120px; }
   .dual-band__row { flex-wrap: wrap; }
   .scope-card { padding: var(--space-sm) var(--space-md); border-radius: 8px; }
-  .skills-subsection { padding: var(--space-sm) var(--space-md); border-radius: 8px; }
+  .skills-subsection { padding: var(--space-sm) var(--space-md); border-radius: 8px; overflow-x: auto; }
   .skills-table th, .skills-table td { padding: var(--space-xs) var(--space-sm); }
   .skills-table th { font-size: 10px; }
   .skills-table td:first-child { font-size: 12px; white-space: normal; }

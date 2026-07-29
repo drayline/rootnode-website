@@ -1,0 +1,342 @@
+# rootnode-website — Audit Findings
+
+_Session date: 2026-07-28. Branch: `audit/repo-catalog-bootstrap`. HEAD at session start: `1a85ef0b0c9d1913bd1308e08f0ab4ca54be277c`._
+
+This file records diagnostic observations only. No site source was modified this session. Companion file: [`repo-catalog/root_website_repo_catalog_20260728.md`](repo-catalog/root_website_repo_catalog_20260728.md) captures Phase 1 + Phase 2 (repo inventory and stack detection).
+
+Two questions are answered:
+
+1. **Claim surface** — every location where the site asserts a fact that must stay in sync with the shipped `rootnode-skills` release catalog (Phase 3).
+2. **Mobile horizontal-scroll cause** — recorded as two competing hypotheses with a discriminating test, not as a ranked list (Phase 4, revised per Phase 5 continuation).
+
+---
+
+## 1. Repository architectural shape (Task 4)
+
+Confirmed by direct inspection at HEAD `1a85ef0b0c9d1913bd1308e08f0ab4ca54be277c`:
+
+| Fact | Value | Evidence |
+|---|---|---|
+| Total tracked file count | **20** | Enumeration in the [catalog `Tracked files` table](repo-catalog/root_website_repo_catalog_20260728.md#tracked-files); count computed from that itemization. `git ls-files \| wc -l` returns the same. |
+| CSS files outside `index.html` | **0** | `git ls-files '*.css'` returns empty. Glob `**/*.css` returns no files. |
+| JS files outside `index.html` | **0** | `git ls-files '*.js'` returns empty. Glob `**/*.js` returns no files. |
+| Other tracked `.html` files | **0** | `git ls-files '*.html'` returns exactly `index.html`. |
+| `package.json` present anywhere | **no** | Glob `**/package*.json` returns no files. |
+| Any lockfile present | **no** | Glob `**/*lock*` returns only `.claude/scheduled_tasks.lock`, a Claude Code harness runtime file (transient, not a package lockfile). |
+| Any build config present | **no** | Glob `**/{vite,webpack,rollup,esbuild,parcel,astro,next,nuxt,svelte,eleventy,gatsby,gulpfile,Gruntfile,tsconfig,jsconfig}*` returns no files. |
+| CI workflows (`.github/workflows/`) | **absent** | Glob `.github/**/*` returns no files. |
+| Total `index.html` line count | **1584** | `wc -l < index.html` returns 1584. Cross-checked with Python `splitlines()` which returns 1584. |
+
+**Verdict.** The site is a genuinely single-file, zero-dependency, zero-build static HTML deployment. `index.html` (151 KB) holds all CSS in one `<style>` block (`index.html:107-513`), all client JS in the trailing `<script>` block (`index.html:1051-1582`), and three additional `<script type="application/ld+json">` blocks in `<head>` (`index.html:51-63`, `:66-80`, `:83-106`). No package manager, no preprocessing, no build-time validation surface. **Every edit lands in this one 1584-line file.** This is load-bearing for any fix session — there is no smaller edit surface than the whole file.
+
+---
+
+## 2. Claim-surface centralization verdict (Task 5)
+
+**Verdict: SCATTERED.** Skill counts, version strings, Skill names, and release URLs are hand-authored in 8+ distinct surfaces of the same file with no shared constant or template driving them. A one-line change to the shipped catalog (e.g. Skill count moves from 27 to 28, or version moves from v3.0 to v3.1) requires **N edits, not one.**
+
+**The "27 Skills" claim appears in 10 distinct hardcoded locations** (from the Phase 3 table below):
+
+1. `index.html:8` (meta description)
+2. `index.html:18` (og:description)
+3. `index.html:30` (twitter:description)
+4. `index.html:73` (WebSite JSON-LD `description`)
+5. `index.html:92` (SoftwareApplication JSON-LD `description`)
+6. `index.html:542` (hero stats line)
+7. `index.html:771` (skills intro paragraph)
+8. `index.html:940` (numbers metric `data-count="27"`)
+9. `llms.txt:5` (opening prose) and `llms.txt:9` (feature bullet)
+10. `og-image.svg:41` (SVG text element)
+
+**The `v3.0` version string is baked into 30 `releaseUrl` string literals** in the JS data blocks (`LAYERS_DATA` at `index.html:1053-1327` and `SKILLS_DATA` at `index.html:1330-1375`) plus one `softwareVersion` in the SoftwareApplication JSON-LD (`index.html:91`). There is no constant / variable — every URL is a literal.
+
+**Partial centralization exists** but does not save the visible surface: `SKILLS_DATA` (19 Skill entries) and `LAYERS_DATA` populate the slide-in detail panel via `renderPanel(...)` (see `index.html:1418+`), but the visible skills tables at `index.html:780-889`, the SEO-only DOM block at `:985-1029`, and the numbers block at `:938-944` are **all separately hand-authored** and do not read from the JS data. A change to a single Skill's description must be made in at least three places within `index.html` alone (visible table, SEO block, JS data), plus `llms.txt`.
+
+**Consequence for the fix session:** the full Phase 3 table below is the shopping list. A "sync the site to the shipped catalog" task cannot be completed with a single edit or a single search-and-replace; it requires walking the table below and making the corresponding edits per-row. There is one internal-inconsistency finding (see below) that is a bug regardless of what the shipped catalog says.
+
+### Internal inconsistency — bug regardless of shipped catalog state
+
+- **`behavioral-tuning` tendency count disagrees with itself.** `index.html:809` (Skills table, publicly visible) says **"ten Claude behavioral tendencies"**; `index.html:1009` (SEO block), `index.html:1351` (JS data), and `index.html:992` (SEO Custom Instructions layer block) all say **"eight Claude behavioral tendencies"**; `index.html:943` (numbers metric) shows **10** behavioral countermeasures; `llms.txt:12` says **10 behavioral countermeasures**. Values in use: 8 and 10. If "tendencies" and "countermeasures" are meant to correspond one-to-one, this is a direct contradiction. If they are distinct concepts, the site does not explain the distinction anywhere.
+- **`SKILLS_DATA` header comment says "19 Skills, 5 groups"** (`index.html:1329`), but the visible catalog claim is "27 Skills". Reconciliation: `SKILLS_DATA` intentionally excludes 8 Skills that live only in `LAYERS_DATA` (full-stack-audit, project-brief, session-handoff, handoff-trigger-check, profile-builder, critic-gate, mode-router, repo-hygiene). 19 + 8 = 27. Reconciliation is arithmetically clean but the internal comment silently disagrees with public copy, which is a maintenance hazard.
+- **Release tag URL scheme inconsistency.** 17 Skills use `.../releases/tag/rootnode-<name>/v3.0`. Two Skills — `skill-builder` (`index.html:1291`, `:1345`) and `cc-design` (`index.html:1302`) — drop the `rootnode-` prefix in their release-tag URLs. If the shipped catalog is uniform either way, at least one set of URLs points at a non-existent tag.
+
+---
+
+## 3. Phase 3 claim-surface table
+
+Every location asserting a fact that must stay in sync with the shipped `rootnode-skills` release. Verification against the shipped catalog is out of scope for this session — perform in the sync/fix session against the `audit/repo-catalog/` directory of the `rootnode-skills` repo.
+
+**Totals computed from itemization below: 133 SYNC-CRITICAL, 6 INCIDENTAL, 139 rows total.**
+
+| # | file | line | claim | class |
+|---|---|---|---|---|
+| 1 | index.html | 8 | meta description asserts 27 Skills | SYNC-CRITICAL |
+| 2 | index.html | 18 | og:description asserts 27 Skills | SYNC-CRITICAL |
+| 3 | index.html | 30 | twitter:description asserts 27 Skills | SYNC-CRITICAL |
+| 4 | index.html | 73 | WebSite JSON-LD description asserts 27 Skills | SYNC-CRITICAL |
+| 5 | index.html | 82-106 | SoftwareApplication JSON-LD: `softwareVersion: "v3.0"`, description asserts 27 Skills, `downloadUrl` points to catalog root | SYNC-CRITICAL |
+| 6 | index.html | 130 | CSS comment: "Architecture v3.0 — 4-scope tokens (v14 prototype)" | INCIDENTAL |
+| 7 | index.html | 256 | CSS comment: "Architecture diagram v3.0" | INCIDENTAL |
+| 8 | index.html | 526 | nav link href to `github.com/drayline/rootnode-skills` | SYNC-CRITICAL |
+| 9 | index.html | 542 | hero stats: "27 Skills · 92 Blocks · Open Source" | SYNC-CRITICAL |
+| 10 | index.html | 542 | GitHub stars badge references `drayline/rootnode-skills` | SYNC-CRITICAL |
+| 11 | index.html | 544 | primary CTA button href to catalog | SYNC-CRITICAL |
+| 12 | index.html | 564 | section heading: "Two surfaces. Four scopes." — asserts 4 scopes | SYNC-CRITICAL |
+| 13 | index.html | 567 | asserts a Skill exists that audits 5 layers at once | SYNC-CRITICAL |
+| 14 | index.html | 568 | asserts `rootnode-full-stack-audit` is the only cross-scope Skill in the catalog | SYNC-CRITICAL |
+| 15 | index.html | 571 | HTML comment: "Architecture Diagram v3.0 (4 scopes + cross-layer + dual-surface)" | INCIDENTAL |
+| 16 | index.html | 576-748 | architecture-diagram pill labels: `full-stack-audit`, `global-audit`, `context-budget`, `memory-optimization`, `skill-builder ⇄`, `project-audit`, `behavioral-tuning`, `anti-pattern-detection`, `prompt-compilation`, `prompt-validation`, `blocks`, `domain-packs`, `project-brief`, `session-handoff`, `handoff-trigger-check`, `profile-builder`, `cc-design ⇄`, `critic-gate`, `mode-router`, `repo-hygiene` (each pill = one Skill named + its scope/layer mapping) | SYNC-CRITICAL |
+| 17 | index.html | 771 | intro: "27 Skills published on GitHub" | SYNC-CRITICAL |
+| 18 | index.html | 783 | `rootnode-prompt-compilation` — described as four-stage Parse/Select/Construct/Validate | SYNC-CRITICAL |
+| 19 | index.html | 784 | `rootnode-skill-builder` — six workflows | SYNC-CRITICAL |
+| 20 | index.html | 785 | `rootnode-cc-design` — five modes | SYNC-CRITICAL |
+| 21 | index.html | 795 | `rootnode-project-audit` — six dimensions | SYNC-CRITICAL |
+| 22 | index.html | 796 | `rootnode-global-audit` — 5 global layers × 6 dimensions | SYNC-CRITICAL |
+| 23 | index.html | 797 | `rootnode-anti-pattern-detection` — seven structural anti-patterns | SYNC-CRITICAL |
+| 24 | index.html | 798 | `rootnode-prompt-validation` — six-dimension scoring | SYNC-CRITICAL |
+| 25 | index.html | 799 | `rootnode-repo-hygiene` — 14-category sweep + 7-layer leak check | SYNC-CRITICAL |
+| 26 | index.html | 809 | `rootnode-behavioral-tuning` — "**ten** Claude behavioral tendencies" (contradicts L1009/L1351/L992) | SYNC-CRITICAL |
+| 27 | index.html | 810 | `rootnode-memory-optimization` — Memory/CI/knowledge/User Preferences rebalance | SYNC-CRITICAL |
+| 28 | index.html | 811 | `rootnode-context-budget` — two-pool architecture | SYNC-CRITICAL |
+| 29 | index.html | 821 | `rootnode-full-stack-audit` — unified Project+Global+Cross-Layer | SYNC-CRITICAL |
+| 30 | index.html | 831 | `rootnode-project-brief` — T1/Chat | SYNC-CRITICAL |
+| 31 | index.html | 832 | `rootnode-session-handoff` — T1/Chat | SYNC-CRITICAL |
+| 32 | index.html | 842 | `rootnode-handoff-trigger-check` — 7-condition gate | SYNC-CRITICAL |
+| 33 | index.html | 843 | `rootnode-profile-builder` — consumed by mode-router + critic-gate | SYNC-CRITICAL |
+| 34 | index.html | 853 | `rootnode-critic-gate` — profile-driven gate | SYNC-CRITICAL |
+| 35 | index.html | 854 | `rootnode-mode-router` — profile-driven router | SYNC-CRITICAL |
+| 36 | index.html | 869 | `rootnode-block-selection` — decision-tree router | SYNC-CRITICAL |
+| 37 | index.html | 870 | `rootnode-identity-blocks` — 8 identity approaches | SYNC-CRITICAL |
+| 38 | index.html | 871 | `rootnode-reasoning-blocks` — 18 reasoning variants × 6 categories | SYNC-CRITICAL |
+| 39 | index.html | 872 | `rootnode-output-blocks` — 10 output format specs | SYNC-CRITICAL |
+| 40 | index.html | 882 | `rootnode-domain-business-strategy` — T1/Chat | SYNC-CRITICAL |
+| 41 | index.html | 883 | `rootnode-domain-software-engineering` — T1/Chat | SYNC-CRITICAL |
+| 42 | index.html | 884 | `rootnode-domain-content-communications` — T1/Chat | SYNC-CRITICAL |
+| 43 | index.html | 885 | `rootnode-domain-research-analysis` — T1/Chat | SYNC-CRITICAL |
+| 44 | index.html | 886 | `rootnode-domain-agentic-context` — T1/Chat | SYNC-CRITICAL |
+| 45 | index.html | 894 | "Browse the Skills on GitHub" CTA link to catalog | SYNC-CRITICAL |
+| 46 | index.html | 909 | in-practice row: "cross-layer alignment across all nine layers" | SYNC-CRITICAL |
+| 47 | index.html | 910 | `cc-design` DESIGN mode produces a CLAUDE.md draft with R1–R5 required sections | SYNC-CRITICAL |
+| 48 | index.html | 911 | `handoff-trigger-check` — 7-condition gate enumerated | SYNC-CRITICAL |
+| 49 | index.html | 912 | `repo-hygiene` — 14-category sweep + 7-layer leak check | SYNC-CRITICAL |
+| 50 | index.html | 923 | "Anti-pattern detection checks for seven structural patterns" | SYNC-CRITICAL |
+| 51 | index.html | 928 | Skill builder — 9-dimension quality gate | SYNC-CRITICAL |
+| 52 | index.html | 929 | Block selection — 18 reasoning variants | SYNC-CRITICAL |
+| 53 | index.html | 939 | metric: `data-count="92"` prompt blocks | SYNC-CRITICAL |
+| 54 | index.html | 940 | metric: `data-count="27"` Claude Skills | SYNC-CRITICAL |
+| 55 | index.html | 941 | metric: `data-count="5"` domain packs | SYNC-CRITICAL |
+| 56 | index.html | 942 | metric: `data-count="4"` architectural scopes | SYNC-CRITICAL |
+| 57 | index.html | 943 | metric: `data-count="10"` behavioral countermeasures | SYNC-CRITICAL |
+| 58 | index.html | 959 | roadmap card: `rootnode-for-code plugin` (future Skill / bundle) | INCIDENTAL |
+| 59 | index.html | 978 | footer/CTA: catalog URL | SYNC-CRITICAL |
+| 60 | index.html | 992 | SEO block asserts "5-layer prompt architecture", "six dimensions", "**eight** behavioral tendencies" (contradicts L809) | SYNC-CRITICAL |
+| 61 | index.html | 995 | SEO block asserts `rootnode-full-stack-audit` Project+Global+Cross-Layer | SYNC-CRITICAL |
+| 62 | index.html | 997 | SEO block asserts critic-gate, mode-router, repo-hygiene names + 14+7 counts | SYNC-CRITICAL |
+| 63 | index.html | 1002 | SEO skill block: `rootnode-project-audit` — six-dim rubric | SYNC-CRITICAL |
+| 64 | index.html | 1003 | SEO skill block: `rootnode-global-audit` — 5 layers, 6-dim, 8 failure modes | SYNC-CRITICAL |
+| 65 | index.html | 1004 | SEO skill block: full-stack-audit — nine layers | SYNC-CRITICAL |
+| 66 | index.html | 1005 | SEO skill block: anti-pattern-detection — 7 patterns | SYNC-CRITICAL |
+| 67 | index.html | 1006 | SEO skill block: prompt-validation — six-dim scorecard | SYNC-CRITICAL |
+| 68 | index.html | 1007 | SEO skill block: prompt-compilation — four-stage | SYNC-CRITICAL |
+| 69 | index.html | 1008 | SEO skill block: skill-builder | SYNC-CRITICAL |
+| 70 | index.html | 1009 | SEO skill block: behavioral-tuning — "**eight** behavioral tendencies" (contradicts L809) | SYNC-CRITICAL |
+| 71 | index.html | 1010 | SEO skill block: memory-optimization | SYNC-CRITICAL |
+| 72 | index.html | 1011 | SEO skill block: context-budget — two-pool | SYNC-CRITICAL |
+| 73 | index.html | 1012 | SEO skill block: block-selection — 8/18/10 counts | SYNC-CRITICAL |
+| 74 | index.html | 1013 | SEO skill block: identity-blocks — Eight approaches | SYNC-CRITICAL |
+| 75 | index.html | 1014 | SEO skill block: reasoning-blocks — Eighteen variants × six categories | SYNC-CRITICAL |
+| 76 | index.html | 1015 | SEO skill block: output-blocks — Ten formats | SYNC-CRITICAL |
+| 77 | index.html | 1016 | SEO skill block: domain-business-strategy | SYNC-CRITICAL |
+| 78 | index.html | 1017 | SEO skill block: domain-software-engineering | SYNC-CRITICAL |
+| 79 | index.html | 1018 | SEO skill block: domain-content-communications | SYNC-CRITICAL |
+| 80 | index.html | 1019 | SEO skill block: domain-research-analysis | SYNC-CRITICAL |
+| 81 | index.html | 1020 | SEO skill block: domain-agentic-context | SYNC-CRITICAL |
+| 82 | index.html | 1021 | SEO skill block: cc-design — five modes enumerated | SYNC-CRITICAL |
+| 83 | index.html | 1022 | SEO skill block: repo-hygiene — 14 + 7 counts | SYNC-CRITICAL |
+| 84 | index.html | 1023 | SEO skill block: project-brief | SYNC-CRITICAL |
+| 85 | index.html | 1024 | SEO skill block: session-handoff | SYNC-CRITICAL |
+| 86 | index.html | 1025 | SEO skill block: handoff-trigger-check — 7 conditions enumerated | SYNC-CRITICAL |
+| 87 | index.html | 1026 | SEO skill block: profile-builder — depends on mode-router + critic-gate | SYNC-CRITICAL |
+| 88 | index.html | 1027 | SEO skill block: critic-gate | SYNC-CRITICAL |
+| 89 | index.html | 1028 | SEO skill block: mode-router | SYNC-CRITICAL |
+| 90 | index.html | 1045 | footer nav: catalog URL | SYNC-CRITICAL |
+| 91 | index.html | 1066 | `LAYERS_DATA` releaseUrl: `.../rootnode-full-stack-audit/v3.0` | SYNC-CRITICAL |
+| 92 | index.html | 1167 | conversation-context copy: "block libraries (4 Skills) and domain packs (5 Skills)" | SYNC-CRITICAL |
+| 93 | index.html | 1176, 1184 | `LAYERS_DATA`: name `rootnode-project-brief`, releaseUrl `.../rootnode-project-brief/v3.0` | SYNC-CRITICAL |
+| 94 | index.html | 1187, 1195 | `LAYERS_DATA`: name `rootnode-session-handoff`, releaseUrl `.../rootnode-session-handoff/v3.0` | SYNC-CRITICAL |
+| 95 | index.html | 1200, 1205, 1208 | `LAYERS_DATA`: `rootnode-handoff-trigger-check` + 7-condition gate + releaseUrl | SYNC-CRITICAL |
+| 96 | index.html | 1211, 1219 | `LAYERS_DATA`: `rootnode-profile-builder` + releaseUrl | SYNC-CRITICAL |
+| 97 | index.html | 1241, 1274 | prose in `LAYERS_DATA`: critic-gate + mode-router + repo-hygiene 14+7 counts | SYNC-CRITICAL |
+| 98 | index.html | 1248, 1256 | `LAYERS_DATA`: `rootnode-critic-gate` + releaseUrl | SYNC-CRITICAL |
+| 99 | index.html | 1259, 1267 | `LAYERS_DATA`: `rootnode-mode-router` + releaseUrl | SYNC-CRITICAL |
+| 100 | index.html | 1270, 1278 | `LAYERS_DATA`: `rootnode-repo-hygiene` + releaseUrl | SYNC-CRITICAL |
+| 101 | index.html | 1283, 1287, 1291 | `LAYERS_DATA`: `rootnode-skill-builder ⇄` + Six workflows + releaseUrl `.../skill-builder/v3.0` (**drops `rootnode-` prefix**) | SYNC-CRITICAL |
+| 102 | index.html | 1288 | prose: "three pre-build gates, the 9-dimension quality gate" | SYNC-CRITICAL |
+| 103 | index.html | 1294, 1298, 1302 | `LAYERS_DATA`: `rootnode-cc-design ⇄` + Five modes + releaseUrl `.../cc-design/v3.0` (**drops `rootnode-` prefix**) | SYNC-CRITICAL |
+| 104 | index.html | 1307, 1313, 1314 | `LAYERS_DATA`: `blocks (4 Skills)` + connects to 4 block Skill IDs + releaseUrl `#block-libraries` | SYNC-CRITICAL |
+| 105 | index.html | 1317, 1323, 1324 | `LAYERS_DATA`: `domain-packs (5 Skills)` + connects to 5 domain Skill IDs + releaseUrl `#domain-packs` | SYNC-CRITICAL |
+| 106 | index.html | 1329 | internal comment: "SKILLS DATA (**19 Skills**, 5 groups)" — silently disagrees with public "27 Skills" | SYNC-CRITICAL |
+| 107 | index.html | 1334 | `SKILLS_DATA`: project-audit + description + releaseUrl | SYNC-CRITICAL |
+| 108 | index.html | 1335 | `SKILLS_DATA`: global-audit + 5-layer + 6-dim + 8 failure modes + releaseUrl | SYNC-CRITICAL |
+| 109 | index.html | 1336 | `SKILLS_DATA`: full-stack-audit + nine layers + releaseUrl | SYNC-CRITICAL |
+| 110 | index.html | 1337 | `SKILLS_DATA`: anti-pattern-detection + 7 patterns + releaseUrl | SYNC-CRITICAL |
+| 111 | index.html | 1338 | `SKILLS_DATA`: prompt-validation + 6-dim + releaseUrl | SYNC-CRITICAL |
+| 112 | index.html | 1344 | `SKILLS_DATA`: prompt-compilation + four-stage + releaseUrl | SYNC-CRITICAL |
+| 113 | index.html | 1345 | `SKILLS_DATA`: skill-builder + releaseUrl `.../skill-builder/v3.0` (**drops `rootnode-` prefix**) | SYNC-CRITICAL |
+| 114 | index.html | 1351 | `SKILLS_DATA`: behavioral-tuning + "**eight** Claude behavioral tendencies" + releaseUrl (contradicts L809) | SYNC-CRITICAL |
+| 115 | index.html | 1352 | `SKILLS_DATA`: memory-optimization + Stability/Universality tests + releaseUrl | SYNC-CRITICAL |
+| 116 | index.html | 1353 | `SKILLS_DATA`: context-budget + two-pool ~66,500 token RAG threshold + releaseUrl | SYNC-CRITICAL |
+| 117 | index.html | 1359 | `SKILLS_DATA`: block-selection + 8/18/10 counts + releaseUrl | SYNC-CRITICAL |
+| 118 | index.html | 1360 | `SKILLS_DATA`: identity-blocks + Eight approaches + releaseUrl | SYNC-CRITICAL |
+| 119 | index.html | 1361 | `SKILLS_DATA`: reasoning-blocks + Eighteen variants × six categories + releaseUrl | SYNC-CRITICAL |
+| 120 | index.html | 1362 | `SKILLS_DATA`: output-blocks + Ten formats + releaseUrl | SYNC-CRITICAL |
+| 121 | index.html | 1368 | `SKILLS_DATA`: domain-business-strategy + 11 approaches (3+4+4) + releaseUrl | SYNC-CRITICAL |
+| 122 | index.html | 1369 | `SKILLS_DATA`: domain-software-engineering + 11 approaches + releaseUrl | SYNC-CRITICAL |
+| 123 | index.html | 1370 | `SKILLS_DATA`: domain-content-communications + 11 approaches + releaseUrl | SYNC-CRITICAL |
+| 124 | index.html | 1371 | `SKILLS_DATA`: domain-research-analysis + 11 approaches + releaseUrl | SYNC-CRITICAL |
+| 125 | index.html | 1372 | `SKILLS_DATA`: domain-agentic-context + **12** approaches + releaseUrl | SYNC-CRITICAL |
+| 126 | index.html | 1514 | JS fallback URL: `https://github.com/drayline/rootnode-skills` | SYNC-CRITICAL |
+| 127 | llms.txt | 3 | tagline: "The architecture system for Claude" (brand-locked, not catalog-count) | INCIDENTAL |
+| 128 | llms.txt | 5 | opening prose: 27 Skills | SYNC-CRITICAL |
+| 129 | llms.txt | 9 | feature bullet: 27 Claude Skills | SYNC-CRITICAL |
+| 130 | llms.txt | 10 | feature bullet: 4 architectural scopes with enumerated layers | SYNC-CRITICAL |
+| 131 | llms.txt | 11 | feature bullet: 2 surfaces | SYNC-CRITICAL |
+| 132 | llms.txt | 12 | feature bullet: 10 behavioral countermeasures | SYNC-CRITICAL |
+| 133 | llms.txt | 13 | feature bullet: 5 domain packs | SYNC-CRITICAL |
+| 134 | llms.txt | 17 | catalog URL | SYNC-CRITICAL |
+| 135 | llms.txt | 22-49 | full Skill list by category (22 named Skills across Build/Diagnose/Optimize/Cross-Layer/Bridge/Cross-Boundary/Runtime/Block Libraries/Domain Packs) | SYNC-CRITICAL |
+| 136 | llms.txt | 34 | positioning: full-stack-audit is the sole cross-scope Skill | SYNC-CRITICAL |
+| 137 | llms.txt | 57-59 | roadmap: daily-triad + weekly-audit, `rootnode-for-code` plugin, Calibration Engine | INCIDENTAL |
+| 138 | og-image.svg | 41 | OG image text: "27 Skills · 4 scopes · open source" | SYNC-CRITICAL |
+| 139 | README.md | 3 | catalog URL | SYNC-CRITICAL |
+
+**Verification:** counted from the itemization above: 6 rows classified INCIDENTAL (rows 6, 7, 15, 58, 127, 137). Remaining 133 rows classified SYNC-CRITICAL. `139 − 6 = 133`.
+
+### Open questions (classification judgment calls)
+
+- **Rows 6, 7, 15 (CSS/HTML comments containing `v3.0`)** — classified INCIDENTAL because these are internal design-iteration labels. A reasonable reader could see them as reinforcing the v3.0 catalog-version claim. If the catalog moves off v3.0, these comments become stale but do not lie to end-users. Reclassify SYNC-CRITICAL if you treat authored comments as public documentation surface.
+- **Row 58 (`rootnode-for-code plugin` roadmap card)** — classified INCIDENTAL because it appears under Roadmap. The name uses the catalog naming convention and could be mistaken for a shipped Skill. If the catalog ships a Skill by this name (or explicitly does not), reclassify SYNC-CRITICAL at that point.
+- **Row 137 (llms.txt roadmap block)** — INCIDENTAL as written; describes future work, not current state.
+
+---
+
+## 4. Overflow — two competing hypotheses (Task 1)
+
+Both hypotheses are recorded as **`INFERENCE — pending runtime measurement`**. Neither is a finding. The Phase 5 continuation explicitly superseded the earlier ranked list because in-flow content overflowing a clipped ancestor gets clipped, not scrolled — so if `body { overflow-x: hidden }` at `index.html:182` is propagating to the viewport, only content that escapes body's containing block can still produce horizontal scroll. A `position: fixed` element is exactly that shape. This is a mechanism argument, not a measurement.
+
+### H1 — Fixed-position panel escapes body clipping — `INFERENCE — pending runtime measurement`
+
+**Mechanism.** `.slide-panel` at `index.html:397` is `position: fixed; right: 0; width: 480px; transform: translateX(100%)`, overridden to `width: 100%` on mobile at `index.html:485`. Fixed positioning resolves against the initial containing block. `overflow-x: hidden` on `body` at `index.html:182` does not clip a fixed-position descendant because it does not establish a containing block for it. `html` carries no `overflow-x` declaration anywhere in the file.
+
+**Supporting evidence.**
+- `index.html:397` — `.slide-panel { position: fixed; top: 0; right: 0; width: 480px; height: 100vh; transform: translateX(100%); ... }`
+- `index.html:485` — mobile override: `.slide-panel { width: 100%; }`
+- `index.html:182` — `body { ... overflow-x: hidden; }` (present)
+- `index.html` full-file grep — no `html { overflow-x: ...}` declaration
+
+**Predicted fix (shape only; design is out of scope for this session).** Constrain the panel so it does not paint past the viewport when closed, and/or set `html { overflow-x: hidden }`, and/or set `html, body { overflow-x: clip }` (modern equivalent that does not create a scroll container).
+
+**Discriminating observation.** The console probe returns `.slide-panel` (or a descendant, e.g., `.panel-overlay` or a slide-panel inner element) as an out-of-bounds element. The in-flow candidates from H2 do not appear.
+
+### H2 — In-flow content exceeds viewport and body clipping is not in effect — `INFERENCE — pending runtime measurement`
+
+**Mechanism.** The architecture-diagram row minimum-width arithmetic exceeds the mobile viewport inner width even before considering other in-flow elements. This hypothesis requires that `body`'s `overflow-x: hidden` is *not* propagating to the viewport as clipping — see Caveat B below for the specific browser-level mechanism by which that can happen.
+
+**Supporting evidence.**
+- `index.html:269` — `.pill { white-space: nowrap; ... }` — pill labels cannot break internally.
+- `index.html:491` — mobile: `.row__name { width: 130px; flex-shrink: 0; }` — fixed name column occupies 130px inside a row that is `display: flex` and spans `width: 100%`.
+- `index.html:315` — `.row__pills { display: flex; flex-wrap: wrap; flex: 1; min-width: 0; ... gap: 0.35rem; }` — pills wrap between each other but a single long pill (e.g. `anti-pattern-detection`, `domain-content-communications`) cannot shrink.
+- Arithmetic on 320px viewport: `.container { padding: 0 var(--space-sm) }` = 16px each side ⇒ 288px inner width. Row minimum = 130px name + ~26px gap/padding + ~144px widest pill ≈ **300px** > **288px** = overflow.
+- Full-file grep — **no `overflow-wrap`, `word-break`, or `word-wrap` declaration exists anywhere in the stylesheet.** Long unbreakable tokens (e.g. `rootnode-domain-content-communications`, 37 chars, in `<code>` cells at `index.html:882-886` and `:1016-1020`) will not break mid-token in browsers by default.
+- `index.html:337` — `.dual-band__modes { display: flex; flex-shrink: 0; }` with six nowrap pills inside `.dual-band__row` also contributes.
+
+**Predicted fix (shape only).** `overflow-wrap: break-word` (or `word-break: break-word`) on `.pill` and on `<code>` elements inside tables; relax the fixed `.row__name` width at mobile breakpoints (allow it to shrink, or reduce below the fixed pill minimums); consider `min-width: 0` on `.dual-band__modes` or letting it wrap.
+
+**Discriminating observation.** The console probe returns `.pill`, `.row__name`, `code`, or `.dual-band__modes` elements as out-of-bounds. `.slide-panel` does not appear.
+
+---
+
+## 5. Caveats on the hypotheses (Task 2)
+
+Both caveats limit H1 and both belong adjacent to the hypotheses. Neither dismisses H1; each defines a condition under which H1's mechanism argument does not fire and H2's arithmetic reasserts itself directly.
+
+### Caveat A — H1 depends on a browser deviation
+
+Per the CSS specification, fixed-position elements do not contribute to the scrollable overflow region at all. Under strict spec compliance, an off-screen fixed `.slide-panel` cannot cause horizontal scroll on the root scrolling element. **H1 therefore requires the known iOS Safari deviation specifically**, where fixed elements *do* contribute to the ICB scrollable region in certain layouts.
+
+Implication for the probe: if the operator runs the probe on **Android Chrome** and the probe returns nothing, that does not falsify H1 — it means the probe was run on the wrong browser. H1's discriminating observation must be sought on iOS Safari (or via Safari's remote inspector against a real iOS device, or via desktop Safari's responsive design mode with a mobile user agent). Android Chrome and desktop Chrome are unlikely to reproduce H1 even if H1 is the true root cause on iOS.
+
+### Caveat B — `body` clipping may not be in effect at all
+
+Per CSS 2.1 §11.1.1 and the CSS Overflow Module: when `overflow-x: hidden` is applied to `body` and `overflow-y` is `visible` (the default), the used value of `overflow-y` computes to `auto`. This can cause `body` to become **its own scroll container** rather than propagating clipping to the viewport (the initial containing block / html).
+
+If that is what is happening in this stylesheet — and it may be, because `index.html:182` sets only `overflow-x: hidden` on `body` with no explicit `overflow-y` — then body's clipping never reaches the viewport, and H2's arithmetic overflow of in-flow content directly produces horizontal scroll on `html`. In that case H1's mechanism argument dissolves (H1 assumed body's clipping was in effect for in-flow content but not for fixed content) and H2 is the true cause.
+
+The discriminating console probe below resolves this ambiguity: whichever set of elements it returns as out-of-bounds identifies the true cause.
+
+---
+
+## 6. Discriminating test procedure (Task 3)
+
+**Run this against the deployed site at [https://rootnode.design](https://rootnode.design) on an actual mobile browser** (or a desktop browser's device emulation set to 320px viewport width, though a real mobile browser is preferred because of Caveat A). If iOS Safari is available, run it there — that is the specific browser most likely to expose H1.
+
+Steps:
+1. Open the deployed site in the browser.
+2. If using desktop DevTools device emulation: set the viewport to 320px × 568px (iPhone SE) and load the page.
+3. Open the browser console.
+4. Paste and run:
+
+```js
+const vw = document.documentElement.clientWidth;
+[...document.querySelectorAll('*')]
+  .map(el => ({ el, r: el.getBoundingClientRect() }))
+  .filter(({ r }) => r.right > vw + 1 || r.left < -1)
+  .forEach(({ el, r }) => console.log(
+    Math.round(r.left), Math.round(r.right), vw,
+    el.tagName + '.' + [...el.classList].join('.'), el
+  ));
+console.log('scrollWidth', document.documentElement.scrollWidth, 'clientWidth', vw);
+```
+
+5. Read the output:
+   - If `scrollWidth === clientWidth`, the page is not horizontally scrolling on this browser+viewport. Try iOS Safari specifically; the symptom may only reproduce there.
+   - If out-of-bounds elements are reported, note which selector class family they belong to:
+     - `.slide-panel`, `.panel-overlay`, or a slide-panel descendant → **H1 is the cause.**
+     - `.pill`, `.row__name`, `<code>`, `.dual-band__modes`, or a similar in-flow element → **H2 is the cause.**
+     - A mix → both contribute; address both in the fix.
+
+**The fix session should not begin until this probe has run**, because a fix applied to both hypotheses would resolve the symptom without identifying the cause, and the next content change that reintroduces a similar pattern would reintroduce the symptom without a diagnostic trail.
+
+---
+
+## 7. Sundry findings
+
+Recorded here rather than left in-flight. Not root-cause for either question above.
+
+### 7.1 `.gitignore` has UTF-16 corruption at end of file
+
+`.gitignore` line 23 (as displayed by `Read`) contains what appears to be a UTF-16-encoded filename appended to what is otherwise a UTF-8 file. Raw bytes from `Path('.gitignore').read_bytes()[-100:]`:
+
+```
+b'*.pyc\r\n.venv/\r\na\x00r\x00c\x00h\x00i\x00t\x00e\x00c\x00t\x00u\x00r\x00e\x00-\x00s\x00e\x00c\x00t\x00i\x00o\x00n\x00-\x00p\x00r\x00o\x00t\x00o\x00t\x00y\x00p\x00e\x00-\x00v\x001\x004\x00.\x00h\x00t\x00m\x00l\x00\r\n\x00\r\n\x00\r\n'
+```
+
+The trailing bytes are `architecture-section-prototype-v14.html` encoded as UTF-16LE (each ASCII char followed by `\x00`), with UTF-16 CRLF terminators. Most likely cause: PowerShell `>>` redirect using default UTF-16 encoding was used to append a filename to `.gitignore` at some point, then subsequent commits partially cleaned up but left the encoded bytes in place. `git log --oneline` shows commits `6cb3f25 chore: gitignore v14 prototype (rebuild scaffolding)` and `5f04f30 chore: remove unused v14 gitignore entry + ensure UTF-8 encoding` — the second was intended to fix this but did not fully clean the trailing bytes.
+
+**Impact:** currently `.gitignore` still functions for the UTF-8 patterns above the corruption. The corrupted line does not match any real filename, so `git` behavior is unaffected. Cosmetic bug in the file; not blocking anything.
+
+### 7.2 CLAUDE.md references `/assets/` directory that does not exist
+
+`CLAUDE.md` at line under "Authority matrix" and again in the repository-structure block lists `/assets/` as a Tier 1 asset directory. Verified: no `assets/` directory exists at repo root. Favicons and OG images sit at repo root, not under `assets/`. The reference in `CLAUDE.md` is aspirational (planned structure) or stale — not a defect per se, but a discrepancy between CLAUDE.md's stated structure and actual state.
+
+### 7.3 CSP header allows `img.shields.io` — confirms GitHub-stars badge dependency
+
+`_headers` line 7 CSP `img-src` includes `https://img.shields.io`. This confirms the site depends on `img.shields.io` for the hero GitHub-stars badge (`index.html:542`). Any future work that removes the shields.io badge should also tighten the CSP.
+
+### 7.4 CSP also allows `cloudflareinsights.com` — no matching script tag in `index.html`
+
+`_headers` line 7 CSP allows `https://static.cloudflareinsights.com` for scripts and `https://cloudflareinsights.com` for connect. Verified: no `<script>` tag in `index.html` references either. Cloudflare Pages likely injects the Cloudflare Web Analytics beacon server-side at edge; if that is intentional, no action needed. If not, the CSP is broader than the site's actual behavior warrants.
+
+---
+
+_End of findings._

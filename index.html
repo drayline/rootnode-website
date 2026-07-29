@@ -499,13 +499,23 @@ img, svg { display: block; max-width: 100%; }
   .pill { overflow-wrap: anywhere; white-space: normal; max-width: 100%; }
   .dual-band__pill-slot { width: 120px; }
   .dual-band__row { flex-wrap: wrap; }
+  .dual-band__head { flex-wrap: wrap; row-gap: 0.2rem; }
+  .dual-band__label { white-space: nowrap; }
   .scope-card { padding: var(--space-sm) var(--space-md); border-radius: 8px; }
-  .skills-subsection { padding: var(--space-sm) var(--space-md); border-radius: 8px; overflow-x: auto; }
-  .skills-table th, .skills-table td { padding: var(--space-xs) var(--space-sm); }
-  .skills-table th { font-size: 10px; }
-  .skills-table td:first-child { font-size: 12px; white-space: normal; }
-  .skills-table td:nth-child(2), .skills-table td:nth-child(3) { font-size: 11px; width: 50px; }
-  .skills-table td:last-child { font-size: 13px; }
+  .skills-subsection { padding: var(--space-sm) var(--space-md); border-radius: 8px; }
+
+  /* Skills tables render as stacked cards below 640px. Each tr is a card:
+     skill-name is the heading, tier + surface are inline badges on one line,
+     description is a full-width paragraph. thead is hidden visually but
+     retained in the a11y tree via the standard off-screen clip pattern. */
+  .skills-table, .skills-table thead, .skills-table tbody, .skills-table tr, .skills-table th, .skills-table td { display: block; }
+  .skills-table thead { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+  .skills-table tr.skills-table__row { background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.06); border-radius: 8px; padding: var(--space-sm) var(--space-md); margin-bottom: var(--space-sm); }
+  .skills-table tr.skills-table__row:last-child { margin-bottom: 0; }
+  .skills-table td { padding: 0; border-bottom: none; }
+  .skills-table td:first-child { font-family: var(--font-mono); font-size: 13px; color: var(--gold-500); font-weight: 500; white-space: normal; overflow-wrap: break-word; margin-bottom: var(--space-xs); width: auto; }
+  .skills-table td:nth-child(2), .skills-table td:nth-child(3) { display: inline-block; width: auto; font-family: var(--font-mono); font-size: 11px; color: var(--gray-400); background: var(--dark-700); border: 1px solid var(--dark-600); border-radius: 4px; padding: 0.15rem 0.45rem; margin-right: 0.4rem; white-space: nowrap; }
+  .skills-table td:last-child { display: block; margin-top: var(--space-sm); font-size: var(--text-small); color: var(--gray-300); line-height: 1.6; overflow-wrap: break-word; }
 }
 
 @media (prefers-reduced-motion: reduce) {

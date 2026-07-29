@@ -395,4 +395,84 @@ The trailing bytes are `architecture-section-prototype-v14.html` encoded as UTF-
 
 ---
 
+## 4b. FOLLOW-UP — mobile skills-table readability (fix session `feat/mobile-table-cards`, 2026-07-29)
+
+_HEAD at session start: `8b8960287ae282cbd9b2476a73c8c99531d9ddee`._
+
+The §4a fix eliminated **page-level** horizontal overflow. The follow-up problem was that the deployed alternative — per-table `overflow-x: auto` on `.skills-subsection` — was still forcing users to scroll individual tables sideways on phones to read compressed columns, and the four-column skills-tables were unreadable at mobile widths regardless of scroll. Operator judgment: this data is record-shaped (one Skill at a time), not matrix-shaped (nobody scans down the TIER column), so the columnar structure preserved by the per-table scroller was not carrying weight against the interaction cost.
+
+**Phase 1 baseline (branch `feat/mobile-table-cards` at session start, from an ad-hoc probe removed post-verification):**
+
+| Viewport | Total element-level scrollers | `.skills-subsection` (overflow-x=auto, the deployed scroller) | `.row__dest` (ellipsis truncation) | `.hero__bg` (decorative clip) |
+|---|---|---|---|---|
+| 320 | 14 | 9 | 4 | 1 |
+| 375 | 14 | 9 | 4 | 1 |
+| 414 | 12 | 7 | 4 | 1 |
+
+`.compose-table` did **not** appear as a scroller at any width — the 2-column In-practice tables fit at mobile without treatment. No card conversion applied there.
+
+Widest `.skills-subsection` internal scrollWidth = 521 px; at the existing 640 px mobile breakpoint (viewport inner ~560 px after `.container` + `.skills-subsection` padding) a 521 px table just fits. **Chosen breakpoint: 640 px** — reused the existing mobile media block at [`../index.html:471`](../index.html#L471); above 640 nothing changes.
+
+**Truncation reachability audit (Phase 3):**
+
+| Selector | file:line | Truncation kind | Reachable? | Disposition |
+|---|---|---|---|---|
+| `.row__dest` | [`index.html:321`](../index.html#L321) | `text-overflow: ellipsis` inside `<button class="row" data-detail="...">` | Yes — the enclosing button fires `openPanel()` at [`index.html:1388`](../index.html#L1388), which renders the full detail from `LAYERS_DATA` / `SKILLS_DATA`. Verified by tracing the click handler | Leave alone. Truncation is by design; full detail reachable in one tap. |
+| `.pill` (`white-space: nowrap` at :269) | [`index.html:269`](../index.html#L269) | Not a truncation — nowrap without `overflow: hidden`; mobile override at [`index.html:499`](../index.html#L499) removes nowrap so pill text can break | n/a | No change. Already handled by §4a fix. |
+| `.skills-table td:first-child` (`white-space: nowrap` at :359) | [`index.html:359`](../index.html#L359) | Not a truncation on mobile — mobile override at [`index.html:506`](../index.html#L506) sets `white-space: normal` on the same cell | n/a | Superseded by the card treatment below (that cell is now a card heading with `overflow-wrap: break-word`). |
+| `.skills-table td:nth-child(2),(3)` (`white-space: nowrap`) | [`index.html:360`](../index.html#L360) | Not a truncation — short strings (`T1`, `Chat`, `Both ⇄`) that fit without wrapping. No `overflow: hidden` paired. | n/a | Preserved in the card badges (nowrap keeps `Both ⇄` intact on the badge). |
+
+Only one true ellipsis truncation in the entire stylesheet, and it is reachable.
+
+**Fix — CSS-only, no markup or content edits, no desktop-style changes.** All rules landed inside the existing `@media (max-width: 640px)` block:
+
+All changes below are inside the existing `@media (max-width: 640px)` block (opens at [`../index.html:471`](../index.html#L471), closes at line 519 post-fix). Line numbers refer to the **post-fix** state.
+
+**Deletions** (all under `.skills-table` in the mobile block; each was superseded by the card rules below):
+
+- `.skills-table th, .skills-table td { padding: var(--space-xs) var(--space-sm); }` — padding lives on the card `tr` now.
+- `.skills-table th { font-size: 10px; }` — thead is sr-only-clipped, no visible font to size.
+- `.skills-table td:first-child { font-size: 12px; white-space: normal; }` — superseded by the card-heading rule.
+- `.skills-table td:nth-child(2), :nth-child(3) { font-size: 11px; width: 50px; }` — superseded by the inline-badge rule; fixed 50 px column width is meaningless once cells are block.
+- `.skills-table td:last-child { font-size: 13px; }` — superseded by the description-paragraph rule.
+- `.skills-subsection` had `overflow-x: auto` removed from the same mobile block (kept padding + border-radius) — this neutralizes the deployed table-scroller alternative below the breakpoint. Cards do not overflow, so scroll is unnecessary; leaving it in place would mask any failure of the treatment.
+
+**Additions** (in the same mobile block, post-fix line numbers):
+
+| # | Line | Rule | Rationale |
+|---|---|---|---|
+| A1 | 502 | `.dual-band__head { flex-wrap: wrap; row-gap: 0.2rem; }` | The `DUAL-` / `SURFACE` mid-token break happened because the label did not fit alongside the italic sub inside a non-wrapping flex head at 320 px, so it wrapped at its own hyphen. With head-wrap on, label stays intact on line 1 and the sub wraps to line 2. |
+| A2 | 503 | `.dual-band__label { white-space: nowrap; }` | Belt-and-suspenders with A1 — even if the wrap doesn't kick in, the label itself will not break mid-token. |
+| A3 | 505 | `.skills-subsection` — kept padding + border-radius, dropped `overflow-x: auto` (deletion listed above; final rule shape is `.skills-subsection { padding: var(--space-sm) var(--space-md); border-radius: 8px; }`) | See deletion note. |
+| A4 | 511 | `.skills-table, .skills-table thead, .skills-table tbody, .skills-table tr, .skills-table th, .skills-table td { display: block; }` | Standard responsive-table technique — collapses table semantics for layout while keeping the HTML structure intact for accessibility. |
+| A5 | 512 | `.skills-table thead { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }` | Hides thead visually while keeping column semantics in the accessibility tree. Explicitly not `display: none`. |
+| A6 | 513 | `.skills-table tr.skills-table__row { background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.06); border-radius: 8px; padding: var(--space-sm) var(--space-md); margin-bottom: var(--space-sm); }` | Each row becomes a visible card. Reuses the same subtle background pattern as `.skills-subsection` itself. |
+| A7 | 514 | `.skills-table tr.skills-table__row:last-child { margin-bottom: 0; }` | Removes trailing space after the last card in each subsection. |
+| A8 | 515 | `.skills-table td { padding: 0; border-bottom: none; }` | Reset cell chrome now that padding + border live on the card `tr`. |
+| A9 | 516 | `.skills-table td:first-child { font-family: var(--font-mono); font-size: 13px; color: var(--gold-500); font-weight: 500; white-space: normal; overflow-wrap: break-word; margin-bottom: var(--space-xs); width: auto; }` | Card heading. `break-word` lets long identifiers like `rootnode-domain-content-communications` break at hyphens without forcing the card wider. |
+| A10 | 517 | `.skills-table td:nth-child(2), .skills-table td:nth-child(3) { display: inline-block; width: auto; font-family: var(--font-mono); font-size: 11px; color: var(--gray-400); background: var(--dark-700); border: 1px solid var(--dark-600); border-radius: 4px; padding: 0.15rem 0.45rem; margin-right: 0.4rem; white-space: nowrap; }` | Tier + Surface become inline badges on one line. `nowrap` keeps `Both ⇄` intact. No `::before` label — values are self-describing. |
+| A11 | 518 | `.skills-table td:last-child { display: block; margin-top: var(--space-sm); font-size: var(--text-small); color: var(--gray-300); line-height: 1.6; overflow-wrap: break-word; }` | Description as full-width paragraph. `break-word` catches the one unbreakable atom in the content (`Parse/Select/Construct/Validate` at [`../index.html:783`](../index.html#L783)) that would otherwise push the description cell wider than the card. |
+
+Two `.compose-table` instances in the In-practice section were **not** touched — they are 2-column and fit at mobile without card treatment. Confirmed by their absence from the Phase 1 baseline scroller list.
+
+**Test — element-level assertion added:**
+
+[`../tests/viewport-overflow.spec.js`](../tests/viewport-overflow.spec.js) now has two assertions per viewport:
+
+- **(A)** Existing page-level: `documentElement.scrollWidth <= clientWidth`. Applies at every viewport, including desktop.
+- **(B)** New element-level (mobile only, below 640 px): no element may have `scrollWidth > clientWidth + 1`, excluding an explicit allowlist of three known-decorative or a11y-only clip patterns:
+    - `.hero__bg` and descendants — decorative clip container for the `.hero__glow` radial-gradient (glow is 800 px by design; hero__bg clips it visually; no user content).
+    - `.row__dest` — the ellipsis truncation confirmed reachable via tap in the Phase 3 audit.
+    - `thead` and descendants — the sr-only clip pattern used in the mobile card treatment. Standard accessibility artifact; `scrollWidth > clientWidth` here is technical, not a UX bug.
+
+Extending the allowlist requires stating the reason inline; the allowlist is not a general-purpose exception mechanism.
+
+The test viewport list gained a `1200 × 800` desktop entry that runs assertion (A) only (assertion (B) is skipped above the breakpoint by design — desktop tables may legitimately scroll if introduced later). This is the regression check for the promise that nothing changes above the breakpoint.
+
+**Verified state.** All four viewports (320, 375, 414, 1200) pass. Screenshots at each width reviewed: at mobile widths every skills-table row renders as a card with skill-name heading, T*/Surface inline badges, and a full-width description paragraph — no horizontal scroll inside any element. At desktop, the skills-tables render as tables with the original SKILL / TIER / SURFACE / WHAT IT DOES columns, unchanged from the pre-fix baseline. `⇄ DUAL-SURFACE` label renders on a single line at mobile with the italic sub wrapping below.
+
+**Rejected alternative recorded on operator judgment.** Per-table `overflow-x: auto` on `.skills-subsection` — the fix landed in §4a — was the standard alternative for record-vs-matrix mobile tables and is the right pattern for a genuine comparison matrix where reading across columns is the point. Operator assessment after living with the deployed version: this data is not matrix-shaped for the reader, and horizontal-scrolling as an interaction cost exceeds what preserved column structure was buying. Recorded here so the decision has its rationale attached and a future session that considers reverting has the context.
+
+---
+
 _End of findings._

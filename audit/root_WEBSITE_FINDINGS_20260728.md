@@ -2,6 +2,8 @@
 
 _Session date: 2026-07-28. Branch: `audit/repo-catalog-bootstrap`. HEAD at session start: `1a85ef0b0c9d1913bd1308e08f0ab4ca54be277c`._
 
+_Section 4 (mobile horizontal-scroll cause) updated in a follow-up fix session on branch `fix/mobile-horizontal-overflow` — HEAD at that session start: `cc79a555a21bddddc86f572393b04b3fe37383ef`. The two hypotheses and both caveats below are preserved as the record of reasoning; the resolution is added immediately after §4 as a new §4a. §6's discriminating console probe is superseded by the committed Playwright regression test at [`../tests/viewport-overflow.spec.js`](../tests/viewport-overflow.spec.js)._
+
 This file records diagnostic observations only. No site source was modified this session. Companion file: [`repo-catalog/root_website_repo_catalog_20260728.md`](repo-catalog/root_website_repo_catalog_20260728.md) captures Phase 1 + Phase 2 (repo inventory and stack detection).
 
 Two questions are answered:
@@ -256,6 +258,58 @@ Both hypotheses are recorded as **`INFERENCE — pending runtime measurement`**.
 
 ---
 
+## 4a. RESOLVED — measurement outcome (fix session, branch `fix/mobile-horizontal-overflow`)
+
+**Verdict.** **H2 confirmed** as the primary cause on Chromium; **Caveat B confirmed mechanically**; **H1 was not the Chromium cause** and is downgraded to an iOS-Safari-only open item (see below). Baseline measurement at HEAD `cc79a555a21bddddc86f572393b04b3fe37383ef`, from [`../tests/viewport-overflow.spec.js`](../tests/viewport-overflow.spec.js) run at 320px viewport (headless Chromium via Playwright, file:// load of `index.html`):
+
+- `scrollWidth = 514`, `clientWidth = 320`, diff = 194.
+- `html: overflow-x = visible, overflow-y = visible` (no root clip).
+- `body: overflow-x = hidden, overflow-y = auto` — this **is Caveat B**, mechanically confirmed. Body's used `overflow-y` computed to `auto` (not `visible`) because `overflow-x` was set and `overflow-y` was left default; body became its own scroll container, and its `overflow-x: hidden` at [`index.html:182`](../index.html#L182) never propagated to the viewport clip. The declaration was doing something other than what it appeared to do.
+- Top offenders by right edge (bounding rect crosses viewport):
+  - `aside#slidePanel.slide-panel` at `right=608 (+288)` — fixed-position, **does not contribute to scrollWidth** per spec; Chromium follows spec here. Present as a bounding-rect fact only.
+  - `table.skills-table` at `left=41, right=514, w=473` — **the primary cause of `scrollWidth = 514`**. Establishes the same `scrollWidth = 514` at 320/375/414 viewports because its min-content is fixed by content atoms, not viewport width.
+  - `span.dual-band__modes` at `w=391` — secondary in-flow contributor.
+  - `div.hero__glow` at `left=-240, w=800` — decorative `position: absolute` inside a clipped ancestor; does not contribute to `scrollWidth`.
+
+**Root cause chain, in-flow (H2).** Traced from `.skills-table` inward:
+
+1. **Col 1 (`.skills-table td:first-child`)** — long identifier `<code>` strings (e.g. `rootnode-domain-content-communications` at [`index.html:884`](../index.html#L884)) had no wrap rule. Mobile CSS sets `white-space: normal` on the td at [`index.html:503`](../index.html#L503), but the `<code>` at [`index.html:361`](../index.html#L361) had no `overflow-wrap` and did not break at min-content sizing.
+2. **Col 4 (last-child, "What it does")** — one specific content string, `Parse/Select/Construct/Validate` at [`index.html:783`](../index.html#L783), is 31 characters with no CSS-recognized break opportunities (slashes are not default break points). It set col 4's min-content to ~229 px, holding the table at `w=429` even after col 1 was fixed.
+3. **`.dual-band__modes` at [`index.html:337`](../index.html#L337)** — declared `flex-shrink: 0`, preventing it from shrinking below its content width of 391 px inside a mobile viewport.
+4. **`.row` at [`index.html:303`](../index.html#L303) and `.cross-band` at [`index.html:297`](../index.html#L297)** — flex containers with no `flex-wrap: wrap` at mobile. Combined with `.row__name { width: 130px; flex-shrink: 0 }` at [`index.html:491`](../index.html#L491), the fixed-width name plus `.row__note` and `.row__pills` summed above viewport width and forced the row to overflow internally. `.row__pills` could not always shrink because individual `.pill` elements are `white-space: nowrap` and one pill's natural width could exceed the row-pills container.
+
+**Applied fix — CSS-only, no markup or content edits.** Each edit reports before/after:
+
+| # | Line | Change | Rationale |
+|---|---|---|---|
+| 1 | 182 | `body { ...; overflow-x: hidden; }` → `body { ...; }` (removed the overflow-x declaration) | Caveat B cleanup. The declaration was masking nothing meaningful (body became its own scroll container) and was misleading. With the real overflow fixed, removing it is safe and prevents future overflow from being silently absorbed. |
+| 2 | 337 | `.dual-band__modes { display: flex; gap: 0.28rem; flex-wrap: wrap; flex-shrink: 0; }` → `.dual-band__modes { display: flex; gap: 0.28rem; flex-wrap: wrap; flex-shrink: 1; min-width: 0; }` | Allow the modes row to shrink below its natural content width on mobile. `flex-wrap: wrap` already present handles the wrapping. |
+| 3 | 492 (in mobile media block) | `.row { gap: 0.55rem; padding: 0.4rem 0.65rem 0.4rem 0.95rem; }` → adds `flex-wrap: wrap;` | Row can now wrap when children (name + pills + note) exceed viewport width. |
+| 4 | 495 (new line) | Added `.row__note { flex-basis: 100%; }` at mobile | Forces the trailing note ("Supporting Skills activate through natural language" etc.) to its own line inside a wrapped row rather than pushing sibling elements off-viewport. |
+| 5 | 496 (new line) | Added `.cross-band { flex-wrap: wrap; }` at mobile | Same wrap behavior for cross-band which had the same layout shape. |
+| 6 | 498 (existing `.cross-band__note` mobile rule) | Added `margin-left: 0;` | The base `margin-left: auto` (`index.html:300`) was pushing the note against the right edge in a wrapped flex row, which forced the row wider than viewport before the wrap could take effect. |
+| 7 | 499 (new line) | Added `.pill { overflow-wrap: anywhere; white-space: normal; max-width: 100%; }` at mobile | Long individual pill labels (up to ~161 px) could exceed their `.row__pills` container on mobile. This lets pill text break inside the pill when needed and clamps the pill's max width to its container. |
+| 8 | 503 (existing `.skills-subsection` mobile rule) | Added `overflow-x: auto;` | Scroll-wrapper approach explicitly permitted by the fix-session brief. `.skills-table` may still be wider than the subsection on very narrow viewports (its `Parse/Select/Construct/Validate` cell has no CSS-recognized break opportunity); when it is, the table scrolls horizontally within the subsection rather than pushing the whole page. |
+
+Edits 1–2 were applied to the base stylesheet; edits 3–8 all landed inside the existing `@media (max-width: 640px)` block starting at [`index.html:471`](../index.html#L471), keeping the desktop and tablet layouts untouched.
+
+**Interim iterations discarded.** Two earlier attempted rules were reverted after visual verification showed regressions and the scroll-wrapper made them unnecessary:
+
+- `overflow-wrap: anywhere` on `.skills-table td` (added, then reverted) — cleared the overflow numerically but broke prose text into single-character-per-line stacks at 320 px because it affects min-content sizing.
+- `overflow-wrap: anywhere` on `.skills-table td code` (added, then reverted) — same aggressive-wrap effect on the identifier column; the scroll-wrapper on `.skills-subsection` handles the same class of overflow without imposing that break behavior, and the natural hyphen breaks in `rootnode-*` identifiers now render as expected.
+
+**Verified state.**
+
+- Playwright test at [`../tests/viewport-overflow.spec.js`](../tests/viewport-overflow.spec.js) passes at 320 px, 375 px, and 414 px viewport widths.
+- Final measurement at each width: `scrollWidth = clientWidth`; no in-flow element crosses the viewport.
+- `body` computed styles now: `overflow-x: visible; overflow-y: visible` (Caveat B condition dissolved because the misleading declaration was removed).
+- `html` computed styles unchanged: `overflow-x: visible; overflow-y: visible`.
+- Visual verification via full-page and per-section screenshots at all three widths: hero, prose, architecture diagram, in-practice, skills tables, roadmap, and footer all render without collapse or overlap. Skills tables scroll horizontally within their `.skills-subsection` on the narrowest viewports where their min-content still exceeds the container.
+
+**H1 as remaining open item, not fixed in this pass.** The measurement showed `.slide-panel` and its descendants (`.slide-panel__inner`, `.slide-panel__close`) with bounding rects extending well past the viewport (`right = 608` at 320 px, up to `right = 787` at 414 px) even in the closed/hidden state. On Chromium these do not contribute to `scrollWidth`, consistent with the CSS spec's treatment of fixed-position elements. Caveat A remains: on iOS Safari, fixed-position elements can contribute to ICB scrollable overflow in some layouts, and the current transform (`translateX(100%)` on a `width: 100%` mobile panel) is exactly the shape most likely to trigger that. **This session did not exercise iOS Safari and cannot rule out an H1 regression there.** A follow-up session with real-device iOS Safari access (or Safari's responsive design mode with a mobile UA) should re-run the same measurement; if the panel appears as a `scrollWidth` contributor, the constraint is to keep the panel off-screen without letting its layout box extend past viewport — candidates include shifting the panel's origin (`right: -100%; transform: none`) instead of transforming across viewport width, or applying `overflow: clip` on an ancestor that does contain fixed descendants.
+
+---
+
 ## 5. Caveats on the hypotheses (Task 2)
 
 Both caveats limit H1 and both belong adjacent to the hypotheses. Neither dismisses H1; each defines a condition under which H1's mechanism argument does not fire and H2's arithmetic reasserts itself directly.
@@ -276,7 +330,9 @@ The discriminating console probe below resolves this ambiguity: whichever set of
 
 ---
 
-## 6. Discriminating test procedure (Task 3)
+## 6. Discriminating test procedure (Task 3) — SUPERSEDED
+
+**This section is superseded by the committed regression test at [`../tests/viewport-overflow.spec.js`](../tests/viewport-overflow.spec.js).** The manual console probe below is preserved as the record of the original diagnostic; the automated Playwright test runs the same measurement (bounding-rect scan + computed `body`/`html` overflow properties) at 320/375/414 viewports on headless Chromium via a scoped install in [`../tests/`](../tests/) that does not affect the Cloudflare Pages static-serve config at the repo root. The Chromium test does **not** cover Caveat A (iOS Safari fixed-position contribution to ICB scrollable overflow); the manual iOS procedure below remains the only way to exercise that.
 
 **Run this against the deployed site at [https://rootnode.design](https://rootnode.design) on an actual mobile browser** (or a desktop browser's device emulation set to 320px viewport width, though a real mobile browser is preferred because of Caveat A). If iOS Safari is available, run it there — that is the specific browser most likely to expose H1.
 

@@ -1,0 +1,13 @@
+{
+  "name": "rootnode-website-tests",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Playwright regression tests for rootnode.design. Scoped to tests/ so the repo root stays a static-serve target for Cloudflare Pages.",
+  "scripts": {
+    "test": "playwright test",
+    "test:ui": "playwright test --ui"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.48.0"
+  }
+}

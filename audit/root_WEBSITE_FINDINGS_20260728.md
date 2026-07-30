@@ -475,4 +475,63 @@ The test viewport list gained a `1200 × 800` desktop entry that runs assertion 
 
 ---
 
+## 4c. FOLLOW-UP — layer-map component polish (session `feat/layer-map-polish`, 2026-07-29)
+
+_HEAD at session start: `c38e69ba889ce25cabc821399763a49670d16afc`._
+
+Four refinement defects remained in the architecture diagram (`.arch-diagram-v3`, [`../index.html:257`](../index.html#L257)) after the §4a/§4b work: labels breaking mid-token at mobile, pills breaking internally, ellipsis truncation in bridge/trigger rows, and misaligned mode-pill rows in the DUAL-SURFACE card at wide widths.
+
+**Phase 1 baseline** (from an ad-hoc probe removed post-verification; line-count measured via `Range.getClientRects().length` for precision, since padded pill heights false-positive against simple height thresholds):
+
+| Viewport | Internally-wrapped pills in layer-map | Multi-line labels | Dual-band modes-x mismatch |
+|---|---|---|---|
+| 320 | 25 (long identifiers in `.row__pills`, one `pill--lg` in `.row__name`, one in `.dual-band__pill-slot`) | 10 (all `section-head__label`, `sub-head__label`, and long `row__name` values) | not applicable — mobile stacks modes on own line |
+| 375 | 8 | 10 | not applicable |
+| 414 | 2 | 9 | not applicable |
+| 1024 | 0 | 4 (row__name inline-flex probe artifact) | modesX = 544 (skill-builder) vs 581 (cc-design) — 37 px apart |
+| 1440 | 0 | 4 (same artifact) | modesX = 752 (skill-builder) vs 789 (cc-design) — 37 px apart |
+
+Descriptions were already aligned at both mobile and wide widths (fixed `.dual-band__pill-slot` width of 145 px / 120 px). The wide-width defect was specifically the mode-pill row: modes were the third flex child on the same line as the description, so their x-position depended on the description's actual rendered width, which varied by row content. Descriptions started at the same x (aligned) but ended at different x — pushing modes to different starting positions.
+
+**Truncation reachability audit (Phase 3 re-verified).** Only one true ellipsis truncation exists in the stylesheet: `.row__dest` at [`../index.html:321`](../index.html#L321). Enclosing `<button class="row" data-detail="...">` fires `openPanel()` at [`../index.html:1388`](../index.html#L1388) which renders the full detail from `LAYERS_DATA`. Verified in the §4b audit; nothing changed. **Disposition: leave alone, remains in the test allowlist.** Grep confirms no `-webkit-line-clamp` or other truncation patterns anywhere.
+
+**Fix — CSS-only, no markup and no copy changes.**
+
+Base-CSS additions (apply at all viewports):
+
+| # | Line | Change | Rationale |
+|---|---|---|---|
+| B1 | 331 | `.dual-band__row` — added `flex-wrap: wrap; row-gap: 0.35rem` and changed `align-items: center` → `align-items: baseline` | The row must be able to wrap so the mode-pill child can land on its own line. Baseline alignment reads better when the row wraps because the pill and description align on their text baselines. |
+| B2 | 341 | `.dual-band__modes` — added `flex-basis: 100%; margin-left: calc(145px + 0.85rem)` | Forces modes onto their own line and indents them to the description's left edge (145 px pill-slot + 0.85rem row gap). Fixes the DUAL-SURFACE alignment defect at wide widths — every row's modes now start at the same x as its own description, and modes across rows align because the indent is a constant. Mobile overrides `margin-left` to 0 so modes sit at row-left when everything is stacked. |
+
+Mobile-block edits (inside `@media (max-width: 640px)` starting at [`../index.html:471`](../index.html#L471)):
+
+| # | Line | Change | Rationale |
+|---|---|---|---|
+| M1 | 503–504 | Added `.section-head { flex-wrap: wrap; row-gap: 0.2rem }` and `.section-head__label { letter-spacing: 0.14em; white-space: nowrap }` | Scope labels (`GLOBAL SCOPE`, `PROJECT SCOPE`, `CONVERSATION SCOPE`) were breaking across two lines at 320/375. `nowrap` on the label plus a slightly tighter letter-spacing (0.18em → 0.14em) fits them on one line; `flex-wrap` lets the italic sub wrap below when it doesn't fit. |
+| M2 | 507–508 | Added `.sub-head { flex-wrap: wrap; row-gap: 0.15rem; margin-left: 0 }` and `.sub-head__label { letter-spacing: 0.12em; white-space: nowrap }` | `↪ BRIDGES` and `↘ CROSS-BOUNDARY` were breaking mid-token (`CROSS-` / `BOUNDARY`) and orphaning the glyph onto its own line at 320. `nowrap` keeps the glyph attached to the token; tighter letter-spacing (0.16em → 0.12em) gives the label room. |
+| M3 | 512–518 | Rewrote `.row` mobile styles for label-stacking: `gap: 0.35rem`, `padding: 0.55rem 0.75rem 0.55rem 1.1rem`, `flex-wrap: wrap`, `align-items: flex-start` (was center). Added `.row__name { width: auto; flex-basis: 100%; font-size: 0.82rem }`, `.row__pills { flex-basis: 100% }`, `.row--context .row__pills { flex-basis: 100%; flex: 1 1 100% }`, `.row__dest { flex-basis: 100% }`. Kept `.row__line { display: none }` and `.row__note { flex-basis: 100% }`. | Removes the 130 px label column that could not fit letter-spaced uppercase at 320 px. Row label now takes its own line at full width; pill group takes the next line at full width, so pills flow two-up when they fit rather than stacking one-per-line. Top-aligning removes the dead-space defect where a short label sat vertically centered against a tall pill stack. |
+| M4 | 521–523 | Rewrote `.cross-band` mobile: `flex-wrap: wrap; align-items: flex-start; row-gap: 0.25rem`. `.cross-band__label { width: auto; flex-basis: 100%; font-size: 0.62rem; letter-spacing: 0.12em; white-space: nowrap }`. `.cross-band__note { font-size: 0.72rem; margin-left: 0; flex-basis: 100% }`. | Same stacking treatment; also fixes `CROSS-LAYER` breaking mid-token (letter-spacing tightened, nowrap on label). |
+| M5 | 528–532 | Rewrote `.dual-band__pill-slot { width: auto; flex-basis: 100% }`, added `.dual-band__desc { flex-basis: 100% }`, added `.dual-band__modes { margin-left: 0 }` (overriding the base-CSS indent that only applies at desktop). Kept `.dual-band__head { flex-wrap: wrap; row-gap: 0.2rem }` and `.dual-band__label { white-space: nowrap }` from prior session. | Stacks the dual-band the same way — pill on line 1, description on line 2, modes on line 3 at row-left (not indented). |
+| M6 | 539 | Replaced `.pill { overflow-wrap: anywhere; white-space: normal; max-width: 100% }` with `.pill { white-space: nowrap; overflow-wrap: normal; max-width: 100% }`. | The prior mobile rule allowed pills to break internally when the row-pills column was too narrow. Once M3–M5 hand pill groups the full scope-card width, individual pills fit comfortably without breaking — so nowrap is safe and restores the atomic-token appearance (`handoff-` / `trigger-check` → `handoff-trigger-check`, `skill-builder ⇄` intact). `max-width: 100%` remains as insurance against a hypothetical pill that exceeds its container. |
+
+No pill needed a font-size reduction at 320 px to fit: the widest pill (`anti-pattern-detection`, ~155 px natural width) fits comfortably in the ~250 px scope-card inner width at 320 px viewport once M3 hands it a full-width pill row.
+
+**Test additions in [`../tests/viewport-overflow.spec.js`](../tests/viewport-overflow.spec.js).**
+
+- Third assertion (C, all viewports): no `.pill` inside `.arch-diagram-v3` may render on more than one visual line. Measured via `Range.getClientRects().length` (scoped to text-only content — padding does not false-positive as it does with a bounding-height check).
+- Viewport list changed from `320 / 375 / 414 / 1200` to `320 / 375 / 414 / 1024 / 1440` — the two desktop widths provide regression coverage for the wide-viewport DUAL-SURFACE alignment work and for the promise that above-breakpoint styles are otherwise untouched. Test count went 4 → 5.
+
+**Verified state.** All 5 viewports pass. Post-fix probe re-run confirms:
+
+- Internally-wrapped pills: 0 at every viewport (was 25 / 8 / 2 / 0 / 0).
+- Multi-line real labels: 0 (the 4 remaining "labels" flagged by the probe are `.row__name` items containing `.row__lead-pill` inline-flex children — a Range-measurement artifact where inline-flex content returns multiple client rects even when it visibly renders on one line; screenshot at 1440 confirms they render on one line).
+- Dual-band modes-x at 1440: 456 for both rows (was 752/789, a 37-px misalignment). At 1024: 248 for both (was 544/581). Fully aligned.
+
+Screenshots at 320/375/414/1024/1440 reviewed: no mid-token label breaks, no internally-wrapped pills, no orphaned glyphs, pill groups pair up when width allows, DUAL-SURFACE reads as one visual group per Skill with description and modes aligned. Desktop tables (`.skills-table`) and In-practice compose-tables verified unchanged from the §4b baseline.
+
+**Nothing changed** in copy, information structure, claim-surface strings, or the table→card treatment from §4b.
+
+---
+
 _End of findings._

@@ -398,7 +398,15 @@ img, svg { display: block; max-width: 100%; }
 .compose-table--secondary { margin-top: var(--space-md); }
 
 /* ============ SLIDE-IN PANEL ============ */
-.slide-panel { position: fixed; top: 0; right: 0; width: 480px; max-width: 90vw; height: 100vh; background: var(--dark-800); border-left: 1px solid var(--dark-700); z-index: 200; transform: translateX(100%); transition: transform var(--duration-medium) var(--ease-out); overflow-y: auto; box-shadow: -20px 0 60px rgba(0,0,0,0.4); }
+/* Height: `100vh` on Chrome mobile resolves against the large viewport (as
+   if the dynamic toolbars were retracted) so the panel extends behind the
+   address bar and content near its bottom is unreachable. `100dvh` (dynamic
+   viewport height) reflows against the actually-visible viewport. Fallback
+   line first for engines without dvh support.
+   overscroll-behavior: contain stops scroll gestures from chaining to the
+   document while the body scroll is locked — without this, dragging past
+   the panel's bottom rubber-bands and snaps back on release. */
+.slide-panel { position: fixed; top: 0; right: 0; width: 480px; max-width: 90vw; height: 100vh; height: 100dvh; background: var(--dark-800); border-left: 1px solid var(--dark-700); z-index: 200; transform: translateX(100%); transition: transform var(--duration-medium) var(--ease-out); overflow-y: auto; overscroll-behavior: contain; box-shadow: -20px 0 60px rgba(0,0,0,0.4); }
 .slide-panel--open { transform: translateX(0); }
 .slide-panel__inner { padding: var(--space-xl) var(--space-lg); }
 .slide-panel__close { position: absolute; top: var(--space-sm); right: var(--space-sm); width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: var(--gray-400); font-size: 1.25rem; transition: color var(--duration-fast); }
@@ -1103,7 +1111,7 @@ const LAYERS_DATA = {
 
   /* ====== CROSS-LAYER ====== */
   "cross-layer": {
-    name: "Cross-Layer",
+    name: "rootnode-full-stack-audit",
     badge: "CROSS-LAYER",
     badgeClass: "cross",
     scope: "cross",

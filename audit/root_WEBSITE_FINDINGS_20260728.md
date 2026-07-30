@@ -534,4 +534,126 @@ Screenshots at 320/375/414/1024/1440 reviewed: no mid-token label breaks, no int
 
 ---
 
+## 4d. FOLLOW-UP — slide-panel scroll + cross-layer panel title (session `fix/panel-scroll-crosslayer`, 2026-07-30)
+
+_HEAD at session start: `c260bde0f5e47f98f938e07a123c6f973b20423f`._
+
+Two independent defects observed by the operator on the deployed site.
+
+**Defect A: Chrome-mobile slide-panel unscrollable to bottom.** On Chrome mobile the `rootnode-project-brief` detail panel could be dragged but rubber-banded back to the top on release, leaving the "View on GitHub →" CTA below the fold and unreachable. Not reproduced on Safari.
+
+**Defect B: Cross-layer panel did not name its Skill.** Clicking the CROSS-LAYER band opened a detail panel with title "Cross-Layer" and no `full-stack-audit` reference anywhere in the visible content.
+
+### Phase 1 measurements (headless Chromium; caveat: no dynamic toolbar to reproduce A1 numerically here)
+
+At 375 × 667 with the project-brief panel open, from an ad-hoc probe removed post-verification:
+
+- **Panel authored declaration:** `height: 100vh` at [`../index.html:401`](../index.html#L401). Computed to `667px` in headless (matches `window.innerHeight` and `visualViewport.height` because there is no dynamic toolbar).
+- **Panel is the scroll container:** `overflow-y: auto`, computed `overscroll-behavior: auto` (no containment).
+- **No inner scroll container:** `.slide-panel__inner` has `overflow-y: visible`; treewalker across the panel subtree found zero elements with `overflow-y: auto` or `scroll` besides the panel itself.
+- **Body scroll-lock:** `document.body.style.overflow = "hidden"` applied inline by [`openPanel()` at `../index.html:1452`](../index.html#L1452). Confirmed active while panel is open.
+- **CTA position:** "View on GitHub →" link at panel-local `bottom=912` while `panel.clientHeight=667` and `panel.scrollHeight=952`. Link is **beyond the viewport fold** but **within the scroll extent** — content exists, it's just below the fold and the gesture cannot reach it.
+- Same shape at 414 × 736: link `bottom=842`, `clientHeight=736`, `scrollHeight=882`.
+
+**Verdict — both mechanisms supported, complementary:**
+
+- **A1 (vh sizing).** `height: 100vh` on Chrome mobile resolves against the *large* viewport (as if dynamic toolbars were retracted), so the panel's physical box extends behind the address bar; content near its bottom is unreachable even in principle. Not directly reproducible in headless because there is no dynamic toolbar — confirmed by inference from the CSS and the operator's observation ("Chrome's bottom navigation bar obscures the bottom of the panel").
+- **A2 (scroll chaining).** Panel has `overscroll-behavior: auto` (default, no containment), body is scroll-locked. Scroll gestures at the panel's bottom edge chain to the document, which is locked, so they rubber-band and snap back on release — matching "the panel bounces back and I can't reach the bottom" exactly. Directly consistent with the CSS state.
+
+Both fires from the same underlying cause (panel intended to be the reachable-to-its-bottom modal but not structurally isolated from the toolbar-affected outer viewport nor from the scroll-locked document).
+
+### Fix A — CSS-only
+
+Single line changed at [`../index.html:401`](../index.html#L401). Rule before:
+
+```
+.slide-panel { position: fixed; top: 0; right: 0; width: 480px; max-width: 90vw; height: 100vh; ...; overflow-y: auto; ...; }
+```
+
+Rule after (comment omitted for the summary; verbatim in the file):
+
+```
+.slide-panel { position: fixed; top: 0; right: 0; width: 480px; max-width: 90vw; height: 100vh; height: 100dvh; ...; overflow-y: auto; overscroll-behavior: contain; ...; }
+```
+
+Two changes plus a fallback:
+
+- `height: 100vh` retained as the first declaration so engines without dynamic-viewport-unit support (CSS Values Level 4 dvh landed in Chrome 108, Safari 15.4, Firefox 101; all shipped by mid-2022 — the fallback covers older versions that might still be in the wild) get the old behaviour rather than an invalid property.
+- `height: 100dvh` follows so supporting engines override with the dynamic viewport height, which reflows against the currently-visible viewport as the toolbar retracts or expands.
+- `overscroll-behavior: contain` prevents scroll-chaining. Combined with the existing body scroll-lock, this stops the rubber-band at the panel's boundary.
+
+**Viewport unit choice: `dvh` over `svh`.** The panel's purpose is being reachable to its bottom; filling the visible area matches that intent. `svh` (small viewport height) never exceeds the visible area and never reflows, but it also never fills the space when the toolbar is retracted — leaving a permanent gap for a panel that already had unreachable-bottom issues. `dvh` reflows momentarily during toolbar transitions (a minor visual cost, and Chrome's toolbar is stable while a modal panel is open since the outer document scroll is locked) but always fills the visible area. `dvh` is the better fit here.
+
+**Verification limit, stated honestly.** Headless Chromium has no dynamic toolbar, so the `vh` vs `dvh` behavioural difference cannot be reproduced in the automated suite. The test asserts the structural precondition (the CSS declaration includes a dynamic or small viewport unit; see assertion E below); real-device Chrome-mobile confirmation is an open operator step, added to the same list as the pre-existing iOS Safari Caveat A follow-up from PR #2.
+
+### Other `100vh` sightings
+
+Grep for `100vh|100dvh|100svh|min-height:\s*100` returned exactly two matches:
+
+- [`../index.html:401`](../index.html#L401) `.slide-panel` — fixed. See above.
+- [`../index.html:217`](../index.html#L217) `.hero { min-height: 100vh; ... }` — **different defect class.** The hero is not `position: fixed`; it is a scrollable, in-flow section. On Chrome mobile the hero renders slightly taller than the immediately-visible area but users scroll past it, and content is not trapped behind the toolbar (there is no content to be trapped — the section just fills the visible viewport at load, then scrolls out of the way). Reported per Phase 2, not fixed this session.
+
+### Fix B — LAYERS_DATA record shape
+
+The `.cross-band` markup at [`../index.html:623–627`](../index.html#L623) contains a visible `pill--lg` with the text `full-stack-audit`, matching the shape of Bridge/Trigger rows (which also carry a Skill-name pill as their visible label). But the corresponding LAYERS_DATA entry at [`../index.html:1105–1116`](../index.html#L1105) had `name: "Cross-Layer"` — a layer-style title, not a Skill-style title. The panel's title read "Cross-Layer" and did not mention `full-stack-audit` anywhere in visible text (the release URL used the Skill name, but the URL itself is not displayed — only the "View on GitHub →" anchor).
+
+Every other Skill-representing band in the layer-map (Bridge rows `project-brief`, `session-handoff`; Trigger rows `handoff-trigger-check`, `profile-builder`; Runtime rows `critic-gate`, `mode-router`, `repo-hygiene`; Dual-band rows `skill-builder`, `cc-design`) uses `name: "rootnode-*"` and renders the Skill name as the panel title. Cross-layer was the sole exception.
+
+**Change, one line:**
+
+```
+// Before  (../index.html:1106)
+"cross-layer": {
+  name: "Cross-Layer",
+
+// After
+"cross-layer": {
+  name: "rootnode-full-stack-audit",
+```
+
+No new copy was authored. `rootnode-full-stack-audit` already appears verbatim in the codebase at least twice: as the release-tag path in the same record's `releaseUrl` field ([`../index.html:1116`](../index.html#L1116)) and as the Skill identifier in the Cross-Layer subsection of the Skills table ([`../index.html:822`](../index.html#L822)). This edit reuses an existing identifier.
+
+The badge `"CROSS-LAYER"` stays, so readers still see the section label prominently; the title now names the Skill that operates across scopes. Same shape as Bridge/Trigger entries: badge = band label, title = Skill name.
+
+### Broader LAYERS_DATA gap check (Phase 3 requirement)
+
+Enumerated all 22 `name:` entries in LAYERS_DATA (from `grep '^\s*name:' index.html`). Categorized:
+
+- **12 true-layer entries** (title is a layer name, layer-map representation is a `.row` with clickable Skill pills next to it): User Preferences, Styles, Global Memory, Skills, MCP Connectors, Project Memory, Custom Instructions, Knowledge Files, Conversation Context, Global User Settings, Repo — the pattern is correct (title = layer name, Skills are reachable via the row's own pill children which fall through to `openSkillPanel` via `findSkillById`). No change needed.
+- **9 Skill-titled entries** (title starts with `rootnode-`, layer-map representation is a Bridge/Trigger/Runtime/Dual-band row whose main visible element IS the Skill pill): project-brief, session-handoff, handoff-trigger-check, profile-builder, critic-gate, mode-router, repo-hygiene, skill-builder ⇄, cc-design ⇄ — pattern is correct.
+- **2 collection-labelled entries** (`blocks (4 Skills)`, `domain-packs (5 Skills)`): the label indicates a group of Skills, not a single Skill; the individual Skills are reached via `SKILLS_DATA` fallback when their pills are clicked. Not a defect; different pattern.
+- **1 fixed entry** (cross-layer, above).
+
+**Verdict: the cross-layer defect is a one-off**, not one instance of a broader gap. The `19 Skills, 5 groups` comment noted in the previous session's claim-surface audit ([`../audit/root_WEBSITE_FINDINGS_20260728.md#2`](root_WEBSITE_FINDINGS_20260728.md)) refers to `SKILLS_DATA`, not `LAYERS_DATA`, and reflects the intentional two-tier design where individual Skills that appear as pills in scope rows have their records in `SKILLS_DATA` rather than `LAYERS_DATA`. All 27 Skills remain reachable via panel — no coverage gap.
+
+Reconciliation with the shipped `rootnode-skills` release catalog remains a separate session that needs the Skills-repo checkout in scope; recorded here as unchanged.
+
+### Test additions (see [`../tests/viewport-overflow.spec.js`](../tests/viewport-overflow.spec.js))
+
+Assertions (D) through (G) added; existing (A) / (B) / (C) unchanged. Test count 5 → 7.
+
+- **(D) Panel content reachability** — with the project-brief panel open at 375 px, every focusable element inside it (walked via the standard `a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])` selector) must have its bottom edge within `panel.scrollHeight`, and the panel must have `overflow-y: auto` or `scroll`. Sanity check: the "View on GitHub" CTA must be findable in the focusables list.
+- **(E) Panel dynamic viewport unit** — static CSS-string check that the `.slide-panel` rule's `height` declaration includes a `dvh` / `svh` / `lvh` unit. Runs once, does not need a browser session. Fallback `height: 100vh` line preceding the dynamic-unit line is explicitly allowed.
+- **(F) Panel scroll containment** — computed `overscroll-behavior` on `.slide-panel` must be `contain` or `none`.
+- **(G) Cross-layer panel names its Skill** — opening the CROSS-LAYER band's panel yields a title matching `/^rootnode-/` and its content contains the substring `full-stack-audit`. Regression guard against a future edit that reverts either the record shape or the badge/title convention.
+
+### Verified state
+
+All 7 tests pass. Screenshots at 375 (project-brief panel scrolled to top, project-brief panel scrolled to bottom, cross-layer panel) and 1440 (project-brief panel) reviewed:
+
+- Panel scrolled to top shows the badge, the `rootnode-project-brief` title, and the start of the description.
+- Panel scrolled to bottom shows the "Activates on" / "Connects to" pills and the "View on GitHub →" CTA — CTA is now visible in headless Chromium's scroll extent; A2 rubber-band cannot occur because of `overscroll-behavior: contain`.
+- Cross-layer panel at 375 shows badge `CROSS-LAYER` and title **`rootnode-full-stack-audit`** — Defect B resolved.
+- Panel at 1440 renders exactly as before the fix (480 px wide, right-anchored, full visible height) — no desktop regression.
+
+### Open items (added to the list, not replacing existing entries)
+
+- **Chrome mobile real-device confirmation for Defect A.** Headless Chromium cannot reproduce the dynamic-toolbar behaviour, so structural assertion (E) is what the automated suite can guarantee. Operator confirmation on a real Android or iOS Chrome device is the remaining verification step.
+- **iOS Safari real-device check** (open since PR #2, Caveat A on `.slide-panel` scrollWidth contribution to ICB overflow) — still open.
+- **Claim-surface reconciliation** against the shipped `rootnode-skills` release catalog — deferred to a separate session that needs the Skills repo in scope.
+
+Nothing changed in copy, information structure, claim-surface strings, or any PR #2–#4 styling. Only edits this session: two lines of CSS on `.slide-panel` and one word inside the cross-layer LAYERS_DATA record.
+
+---
+
 _End of findings._

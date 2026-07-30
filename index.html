@@ -328,13 +328,17 @@ img, svg { display: block; max-width: 100%; }
 .dual-band__head { display: flex; align-items: baseline; gap: 0.7rem; padding-bottom: 0.45rem; margin-bottom: 0.5rem; border-bottom: 1px solid rgba(255,255,255,0.06); }
 .dual-band__label { font-family: var(--font-mono); font-size: 0.66rem; font-weight: 700; color: var(--c-cross); letter-spacing: 0.16em; }
 .dual-band__sub { font-family: var(--font-body); font-size: 0.74rem; color: var(--gray-400); font-style: italic; }
-.dual-band__row { display: flex; align-items: center; gap: 0.85rem; padding: 0.35rem 0; width: 100%; cursor: pointer; background: none; text-align: left; }
+.dual-band__row { display: flex; align-items: baseline; gap: 0.85rem; padding: 0.35rem 0; width: 100%; cursor: pointer; background: none; text-align: left; flex-wrap: wrap; row-gap: 0.35rem; }
 .dual-band__row:hover { filter: brightness(1.2); }
 .dual-band__row + .dual-band__row { border-top: 1px dashed rgba(255,255,255,0.05); padding-top: 0.55rem; margin-top: 0.2rem; }
 .dual-band__pill-slot { flex-shrink: 0; width: 145px; display: flex; align-items: center; }
 .dual-band__pill { flex-shrink: 0; }
 .dual-band__desc { font-size: 0.78rem; color: var(--gray-400); flex: 1; min-width: 0; }
-.dual-band__modes { display: flex; gap: 0.28rem; flex-wrap: wrap; flex-shrink: 1; min-width: 0; }
+/* Modes take their own line and indent to the description's left edge, so each
+   Skill's pill / description / modes read as one visual group and modes align
+   across rows regardless of the pill's natural width. Mobile overrides the
+   indent to zero (see mobile media block). */
+.dual-band__modes { display: flex; gap: 0.28rem; flex-wrap: wrap; flex-shrink: 1; min-width: 0; flex-basis: 100%; margin-left: calc(145px + 0.85rem); }
 
 /* CC slide-panel badge variant (matches diagram color system) */
 .slide-panel__badge--cc { color: var(--c-cc); background: rgba(217,117,128,0.10); }
@@ -488,19 +492,51 @@ img, svg { display: block; max-width: 100%; }
   .compose-table th, .compose-table td { padding: var(--space-sm); }
   .compose-table th { font-size: 10px; }
   .arch-diagram-v3 { padding: 0; }
-  .row__name { width: 130px; font-size: 0.78rem; }
-  .row { gap: 0.55rem; padding: 0.4rem 0.65rem 0.4rem 0.95rem; flex-wrap: wrap; }
+
+  /* Layer-map: stack labels above their content below the mobile breakpoint.
+     Two-column label|content layouts do not fit at ~390px without breaking
+     labels mid-token (CROSS-BOUNDARY), orphaning the ↪/↘ glyph, or leaving
+     dead space next to tall pill stacks. Stacking hands each pill group full
+     width so pills flow naturally two-up instead of stacking one-per-line. */
+
+  /* Section-head (GLOBAL SCOPE / PROJECT SCOPE / ...) */
+  .section-head { flex-wrap: wrap; row-gap: 0.2rem; }
+  .section-head__label { letter-spacing: 0.14em; white-space: nowrap; }
+
+  /* Sub-head (↪ BRIDGES, ↘ CROSS-BOUNDARY) */
+  .sub-head { flex-wrap: wrap; row-gap: 0.15rem; margin-left: 0; }
+  .sub-head__label { letter-spacing: 0.12em; white-space: nowrap; }
+
+  /* Row: label stacks above pills; top-align so tall stacks don't leave the
+     label floating in dead space. */
+  .row { gap: 0.35rem; padding: 0.55rem 0.75rem 0.55rem 1.1rem; flex-wrap: wrap; align-items: flex-start; }
+  .row__name { width: auto; flex-basis: 100%; font-size: 0.82rem; }
+  .row__pills { flex-basis: 100%; }
+  .row--context .row__pills { flex-basis: 100%; flex: 1 1 100%; }
   .row__line { display: none; }
-  .row__dest { font-size: 0.62rem; }
+  .row__dest { font-size: 0.66rem; flex-basis: 100%; }
   .row__note { flex-basis: 100%; }
-  .cross-band { flex-wrap: wrap; }
-  .cross-band__label { width: 130px; font-size: 0.55rem; }
-  .cross-band__note { font-size: 0.66rem; margin-left: 0; }
-  .pill { overflow-wrap: anywhere; white-space: normal; max-width: 100%; }
-  .dual-band__pill-slot { width: 120px; }
-  .dual-band__row { flex-wrap: wrap; }
+
+  /* Cross-band: same stacking as row. */
+  .cross-band { flex-wrap: wrap; align-items: flex-start; row-gap: 0.25rem; }
+  .cross-band__label { width: auto; flex-basis: 100%; font-size: 0.62rem; letter-spacing: 0.12em; white-space: nowrap; }
+  .cross-band__note { font-size: 0.72rem; margin-left: 0; flex-basis: 100%; }
+
+  /* Dual-band: full-width stacking; modes reset to row-left (base rule
+     indents modes to the description edge at desktop, which does not apply
+     when everything is stacked at mobile). */
+  .dual-band__pill-slot { width: auto; flex-basis: 100%; }
+  .dual-band__desc { flex-basis: 100%; }
+  .dual-band__modes { margin-left: 0; }
   .dual-band__head { flex-wrap: wrap; row-gap: 0.2rem; }
   .dual-band__label { white-space: nowrap; }
+
+  /* Pills are atomic tokens — do not break internally. This overrides the
+     previous mobile fallback (`overflow-wrap: anywhere; white-space: normal`)
+     which was added when narrow row-pill columns could not accommodate long
+     pill names; the stacking treatment above now hands pill groups the full
+     scope-card width, so nowrap is safe. */
+  .pill { white-space: nowrap; overflow-wrap: normal; max-width: 100%; }
   .scope-card { padding: var(--space-sm) var(--space-md); border-radius: 8px; }
   .skills-subsection { padding: var(--space-sm) var(--space-md); border-radius: 8px; }
 

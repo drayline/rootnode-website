@@ -1,6 +1,6 @@
-// Horizontal-overflow regression test.
+// Horizontal-overflow + layer-map regression test.
 //
-// Two assertions:
+// Three assertions:
 //
 //   (A) Page-level: document.documentElement.scrollWidth <= clientWidth.
 //       Prevents the whole page from scrolling horizontally on any viewport.
@@ -9,11 +9,16 @@
 //   (B) Element-level (mobile only, below 640px): no in-flow element may have
 //       scrollWidth > clientWidth + 1, EXCLUDING a small allowlist of known
 //       decorative / a11y-only clip patterns (see ALLOWLIST_SELECTORS below).
-//       This is what catches the failure mode the previous deployed fix
-//       missed — per-table `overflow-x: auto` on `.skills-subsection`, which
-//       cleared assertion (A) but left individual tables scrolling on phones.
-//       Above the breakpoint this assertion does not apply; desktop tables
-//       may legitimately scroll.
+//       Catches per-element horizontal scroll that clears (A) but still
+//       forces the user to scroll sideways to read.
+//
+//   (C) Pill atomicity: no .pill inside .arch-diagram-v3 may render as more
+//       than one visual line. Measured via Range.getClientRects().length so
+//       padding does not false-positive. A pill is a label token — breaking
+//       it internally (e.g. `handoff-` / `trigger-check`) reads as a
+//       rendering fault. Applies at all viewports; on desktop this is a
+//       no-op today but the assertion prevents a mobile-only pill-wrap
+//       fallback from being introduced and forgotten.
 //
 // On failure the assertion dumps the offending element list, plus the
 // computed overflow-x/-y on <html> and <body> for context.
@@ -46,7 +51,8 @@ const VIEWPORTS = [
   { width: 320, height: 568, label: '320px (iPhone SE)' },
   { width: 375, height: 667, label: '375px (iPhone 8)' },
   { width: 414, height: 736, label: '414px (iPhone Plus)' },
-  { width: 1200, height: 800, label: '1200px (desktop)' },
+  { width: 1024, height: 800, label: '1024px (small desktop / tablet landscape)' },
+  { width: 1440, height: 900, label: '1440px (large desktop)' },
 ];
 
 for (const vp of VIEWPORTS) {
@@ -90,6 +96,30 @@ for (const vp of VIEWPORTS) {
       }
       offenders.sort((a, b) => b.right - a.right);
       scrollers.sort((a, b) => (b.scrollWidth - b.clientWidth) - (a.scrollWidth - a.clientWidth));
+
+      // (C) Pill atomicity — count visual line boxes via Range.getClientRects().
+      // Text-only content: a pill that renders on one line returns exactly one
+      // rect. A pill whose text wraps returns two or more. Padding does not
+      // affect the count. Scoped to pills inside the layer-map (.arch-diagram-v3)
+      // because pills elsewhere on the page have different constraints.
+      const wrappedPills = [];
+      const arch = document.querySelector('.arch-diagram-v3');
+      if (arch) {
+        for (const p of arch.querySelectorAll('.pill')) {
+          const range = document.createRange();
+          range.selectNodeContents(p);
+          const lineCount = range.getClientRects().length;
+          if (lineCount > 1) {
+            wrappedPills.push({
+              text: p.textContent.trim(),
+              classes: [...p.classList].join('.'),
+              lineCount,
+              parent: p.parentElement ? [...p.parentElement.classList].join('.') : '',
+            });
+          }
+        }
+      }
+
       return {
         scrollWidth,
         clientWidth: vw,
@@ -99,6 +129,7 @@ for (const vp of VIEWPORTS) {
         htmlOverflowY: htmlStyle.overflowY,
         offenders: offenders.slice(0, 30),
         scrollers,
+        wrappedPills,
       };
     }, ALLOWLIST_SELECTORS);
 
@@ -107,8 +138,9 @@ for (const vp of VIEWPORTS) {
 
     const pageFail = report.scrollWidth > report.clientWidth;
     const elementFail = isMobile && strictScrollers.length > 0;
+    const pillFail = report.wrappedPills.length > 0;
 
-    if (pageFail || elementFail) {
+    if (pageFail || elementFail || pillFail) {
       console.log(`\n=== ${vp.label} ===`);
       console.log(`scrollWidth=${report.scrollWidth} clientWidth=${report.clientWidth} diff=${report.scrollWidth - report.clientWidth}`);
       console.log(`html: overflow-x=${report.htmlOverflowX} overflow-y=${report.htmlOverflowY}`);
@@ -129,6 +161,12 @@ for (const vp of VIEWPORTS) {
           console.log(`  sw=${s.scrollWidth} cw=${s.clientWidth} (+${s.scrollWidth - s.clientWidth}) overflow-x=${s.overflowX} ${s.tag}${id}${cls}`);
         }
       }
+      if (report.wrappedPills.length) {
+        console.log(`internally-wrapped pills in .arch-diagram-v3: ${report.wrappedPills.length}`);
+        for (const p of report.wrappedPills) {
+          console.log(`  "${p.text}" (${p.classes}) lines=${p.lineCount} parent=${p.parent}`);
+        }
+      }
     }
 
     // (A) Page-level: always applied
@@ -138,5 +176,8 @@ for (const vp of VIEWPORTS) {
     if (isMobile) {
       expect(strictScrollers, `Element-level scrollers below ${MOBILE_BREAKPOINT}px at ${vp.label}: ${strictScrollers.map(s => `${s.tag}.${s.classes}(sw=${s.scrollWidth},cw=${s.clientWidth})`).join(', ')}`).toHaveLength(0);
     }
+
+    // (C) Pill atomicity: applies at every viewport
+    expect(report.wrappedPills, `Internally-wrapped pills in .arch-diagram-v3 at ${vp.label}: ${report.wrappedPills.map(p => `"${p.text}"(lines=${p.lineCount})`).join(', ')}`).toHaveLength(0);
   });
 }
